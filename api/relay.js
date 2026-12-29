@@ -1,7 +1,7 @@
 // ChhurroFile relay mailbox + anonymous aggregate stats + hidden ops dashboard.
 // No file names and no IP addresses are stored. Password is checked server-side
 // against a SHA-256 hash supplied via environment variable.
-const crypto=require('crypto');
+import crypto from 'crypto';
 const boxes=globalThis.__cfBoxes||(globalThis.__cfBoxes=new Map());
 const S=globalThis.__cfStats||(globalThis.__cfStats={since:Date.now(),files:0,bytes:0,success:0,failed:0,views:0,days:{},countries:{},devices:{},browsers:{},live:new Map(),recent:[]});
 const sha=s=>crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -36,7 +36,9 @@ function dashboard(req,res){prune();const today=day();const gb=(S.bytes/10737418
  const daily='<table><tr><th>Date</th><th>Views</th><th>Users</th><th>Files</th><th>GB</th><th>Success</th><th>Failed</th></tr>'+keys.slice().reverse().map(k=>{const d=S.days[k]||{views:0,files:0,bytes:0,success:0,failed:0,visitors:new Set()};return'<tr><td>'+k+'</td><td>'+d.views+'</td><td>'+d.visitors.size+'</td><td>'+d.files+'</td><td>'+(d.bytes/1073741824).toFixed(3)+'</td><td>'+d.success+'</td><td>'+d.failed+'</td></tr>'}).join('')+'</table>';
  const recentRows=S.recent.length?'<table><tr><th>Time (UTC)</th><th>Event</th><th>Country</th><th>Device</th><th>Browser</th></tr>'+S.recent.map(r=>'<tr><td>'+esc(r.t)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.country)+'</td><td>'+esc(r.device)+'</td><td>'+esc(r.browser)+'</td></tr>').join('')+'</table>':'<p class=l>No relay events yet</p>';
  html(res,200,'<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content="noindex,nofollow"><meta http-equiv=refresh content=30><title>ChhurroFile Ops</title><style>'+css+'</style><h1>ChhurroFile Ops <span style="color:#35d07f">● live</span></h1><p class=l>Anonymous aggregate stats from relay + page-view events since '+new Date(S.since).toISOString()+' (server instance). No file names or IP addresses stored. Auto-refreshes every 30s.</p><form method=post style="float:right"><input type=hidden name=logout value=1><button>Log out</button></form><section class=grid>'+cards.map(([l,n])=>'<div class=card><div class=n>'+n+'</div><div class=l>'+l+'</div></div>').join('')+'</section><section class=card style="margin-top:14px"><h2>Daily activity (14 days)</h2>'+graph+daily+'</section><section class=grid style="margin-top:14px"><div class=card><h2>Countries</h2>'+list(S.countries)+'</div><div class=card><h2>Devices</h2>'+list(S.devices)+'</div><div class=card><h2>Browsers</h2>'+list(S.browsers)+'</div></section><section class=card style="margin-top:14px"><h2>Recent relay events</h2>'+recentRows+'</section>')}
-module.exports=(req,res)=>{
+const store=globalThis.__chhurroRelay||(globalThis.__chhurroRelay=new Map());
+const TTL=10*60*1000;
+export default async function handler(req,res){
  const url=new URL(req.url,'https://x');
  if(url.searchParams.has('ops')||req.headers['x-cf-ops-route']==='1'){
    if(!safeEq(url.searchParams.get('ops'),process.env.CF_ADMIN_ROUTE_TOKEN)&&req.headers['x-cf-ops-route']!=='1'){res.writeHead(404);return res.end('Not found')}
@@ -46,17 +48,22 @@ module.exports=(req,res)=>{
      return loginPage(res,'Incorrect password')}
    return authed(req)?dashboard(req,res):loginPage(res);
  }
- res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');
- if(req.method==='OPTIONS')return res.status(204).end();
+ res.setHeader('Cache-Control','no-store');
+ const now=Date.now();
+ for(const[topic,box]of store){box.messages=box.messages.filter(m=>now-m.at<TTL);if(!box.messages.length&&now-box.updated>TTL)store.delete(topic)}
  if(url.searchParams.get('track')==='1'&&req.method==='POST'){const b=body(req);touch(b.v,req);
    if(b.view){const m=meta(req);S.views++;day().views++;S.countries[m.country]=(S.countries[m.country]||0)+1;S.devices[m.device]=(S.devices[m.device]||0)+1;S.browsers[m.browser]=(S.browsers[m.browser]||0)+1}
    return res.status(204).end()}
- const now=Date.now();for(const[k,v]of boxes)if(now-v.t>15*60*1000)boxes.delete(k);
- if(req.method==='POST'){const{room,from,payload}=body(req);if(!room||!from||typeof payload!=='string')return res.status(400).json({error:'bad request'});
-   touch(from,req);record(payload,req);
-   const box=boxes.get(room)||{t:now,msgs:[]};box.t=now;box.msgs.push({from,payload});if(box.msgs.length>4000)box.msgs.splice(0,box.msgs.length-4000);boxes.set(room,box);return res.status(200).json({ok:true})}
- if(req.method==='GET'){const room=url.searchParams.get('room');const me=url.searchParams.get('me');const since=Number(url.searchParams.get('since')||0);
-   if(!room||!me)return res.status(400).json({error:'bad request'});const box=boxes.get(room);if(!box)return res.status(200).json({msgs:[],next:0});box.t=now;
-   const msgs=box.msgs.slice(since).filter(m=>m.from!==me);return res.status(200).json({msgs,next:box.msgs.length})}
+ if(req.method==='POST'){const{topic,payload}=body(req);
+   if(!topic||typeof payload!=='string'||payload.length>200000)return res.status(400).json({error:'bad request'});
+   touch(topic+String(req.headers['user-agent']||''),req);record(payload,req);
+   let box=store.get(topic);if(!box){box={seq:0,messages:[],updated:Date.now()};store.set(topic,box)}
+   box.seq+=1;box.updated=Date.now();box.messages.push({seq:box.seq,payload,at:Date.now()});
+   if(box.messages.length>500)box.messages.splice(0,box.messages.length-500);
+   return res.status(200).json({ok:true,seq:box.seq})}
+ if(req.method==='GET'){const topic=url.searchParams.get('topic');const since=Number(url.searchParams.get('since')||0);
+   if(!topic)return res.status(400).json({error:'topic required'});
+   const box=store.get(topic);if(!box)return res.status(200).json({messages:[],seq:0});
+   return res.status(200).json({messages:box.messages.filter(m=>m.seq>since),seq:box.seq})}
  return res.status(405).json({error:'method not allowed'});
-};
+}
