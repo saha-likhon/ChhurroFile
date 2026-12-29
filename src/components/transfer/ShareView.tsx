@@ -4,7 +4,7 @@ import { CheckCircle2, Clock, Lock, Plus, Radio, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatBytes, formatCountdown } from "@/lib/format";
 import { MAX_DOWNLOADERS, MAX_PASSWORD_ATTEMPTS } from "@/lib/share-rules";
-import { CHUNK_SIZE, loadPeerCtor, peerIdFor } from "@/lib/peer";
+import { CHUNK_SIZE, bytesToBase64, connectRelay, requestTopic } from "@/lib/peer";
 import { CopyButton } from "./CopyButton";
 import { ProgressBar } from "./ProgressBar";
 import { iconFor, totalSize, type PickedFile } from "./files";
@@ -36,7 +36,7 @@ export function ShareView({ share, files, onReset }: Props) {
   }, []);
 
   useEffect(() => {
-    let peer: any = null;
+    let client: any = null;
     let cancelled = false;
     const meta = files.map((f) => ({
       name: f.file.name,
@@ -45,94 +45,85 @@ export function ShareView({ share, files, onReset }: Props) {
       type: f.file.type || "application/octet-stream",
     }));
 
-    async function sendFiles(conn: any) {
-      setSentBytes(0);
-      let sent = 0;
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i].file;
-        conn.send({ type: "file-start", index: i, ...meta[i] });
-        let offset = 0;
-        while (offset < file.size) {
-          const chunk = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
-          while (conn.dataChannel && conn.dataChannel.bufferedAmount > 1024 * 1024) {
-            await sleep(50);
-          }
-          conn.send(chunk);
-          offset += chunk.byteLength;
-          sent += chunk.byteLength;
-          setSentBytes(sent);
-        }
-        conn.send({ type: "file-end", index: i });
-      }
-      conn.send({ type: "done" });
-      downloadsRef.current += 1;
-      setDownloaders(downloadsRef.current);
-      setStatus("Download complete. Still sharing — keep this tab open.");
-    }
-
-    loadPeerCtor()
-      .then((Peer) => {
-        if (cancelled) return;
-        peer = new Peer(peerIdFor(share.id));
-        peer.on("open", () => setStatus("Live — waiting for a downloader. Keep this tab open."));
-        peer.on("error", (err: any) => {
-          if (err && err.type === "unavailable-id") {
-            setStatus("This link is already being hosted in another tab.");
-          } else {
-            setStatus("Connection problem. Check your internet and keep this tab open.");
-          }
+    connectRelay()
+      .then((c) => {
+        if (cancelled) { c.end(true); return; }
+        client = c;
+        const publish = (topic: string, payload: any) =>
+          client.publish(topic, JSON.stringify(payload), { qos: 1 });
+        client.subscribe(requestTopic(share.id), { qos: 1 }, () => {
+          setStatus("Live — waiting for a downloader. Keep this tab open.");
         });
-        peer.on("connection", (conn: any) => {
-          conn.on("open", () => {
+        client.on("message", async (_topic: string, raw: any) => {
+          let data: any;
+          try { data = JSON.parse(raw.toString()); } catch { return; }
+          if (!data || !data.replyTopic) return;
+          const reply = data.replyTopic as string;
+          if (data.type === "hello") {
             setStatus("A downloader connected.");
-            conn.send({
+            publish(reply, {
               type: "meta",
               passwordRequired: Boolean(share.password),
               files: meta,
               totalSize: total,
               expiresAt: share.expiresAt,
             });
-          });
-          conn.on("data", async (data: any) => {
-            if (!data || data.type !== "download") return;
-            if (Date.now() > share.expiresAt) {
-              conn.send({ type: "error", message: "This link has expired." });
-              return;
+            return;
+          }
+          if (data.type !== "download") return;
+          if (Date.now() > share.expiresAt) {
+            publish(reply, { type: "error", message: "This link has expired." });
+            return;
+          }
+          if (downloadsRef.current >= MAX_DOWNLOADERS) {
+            publish(reply, { type: "error", message: "This link has reached its download limit." });
+            return;
+          }
+          if (failedRef.current >= MAX_PASSWORD_ATTEMPTS) {
+            publish(reply, { type: "error", message: "This link is locked." });
+            return;
+          }
+          if (share.password && data.password !== share.password) {
+            failedRef.current += 1;
+            const left = Math.max(0, MAX_PASSWORD_ATTEMPTS - failedRef.current);
+            publish(reply, {
+              type: "auth-failed",
+              message: left > 0 ? "Incorrect password. " + left + " attempts left." : "Too many incorrect passwords. This link is locked.",
+            });
+            return;
+          }
+          try {
+            setStatus("Sending files…");
+            setSentBytes(0);
+            let sent = 0;
+            for (let i = 0; i < files.length; i++) {
+              const file = files[i].file;
+              publish(reply, { type: "file-start", index: i, ...meta[i] });
+              let offset = 0;
+              while (offset < file.size) {
+                const buf = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
+                publish(reply, { type: "chunk", index: i, data: bytesToBase64(new Uint8Array(buf)) });
+                offset += buf.byteLength;
+                sent += buf.byteLength;
+                setSentBytes(sent);
+                await sleep(10);
+              }
+              publish(reply, { type: "file-end", index: i });
             }
-            if (downloadsRef.current >= MAX_DOWNLOADERS) {
-              conn.send({ type: "error", message: "This link has reached its download limit." });
-              return;
-            }
-            if (share.password && data.password !== share.password) {
-              failedRef.current += 1;
-              const left = Math.max(0, MAX_PASSWORD_ATTEMPTS - failedRef.current);
-              conn.send({
-                type: "auth-failed",
-                message:
-                  left > 0
-                    ? "Incorrect password. " + left + " attempts left."
-                    : "Too many incorrect passwords. This link is locked.",
-              });
-              return;
-            }
-            if (failedRef.current >= MAX_PASSWORD_ATTEMPTS) {
-              conn.send({ type: "error", message: "This link is locked." });
-              return;
-            }
-            try {
-              setStatus("Sending files…");
-              await sendFiles(conn);
-            } catch {
-              setStatus("A transfer was interrupted. Still sharing.");
-            }
-          });
+            publish(reply, { type: "done" });
+            downloadsRef.current += 1;
+            setDownloaders(downloadsRef.current);
+            setStatus("Download complete. Still sharing — keep this tab open.");
+          } catch {
+            setStatus("A transfer was interrupted. Still sharing.");
+          }
         });
       })
       .catch(() => setStatus("Could not start sharing. Check your internet connection."));
 
     return () => {
       cancelled = true;
-      if (peer) peer.destroy();
+      if (client) client.end(true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [share.id]);
@@ -147,21 +138,13 @@ export function ShareView({ share, files, onReset }: Props) {
         <CheckCircle2 className="size-4 text-primary" /> Your share link is ready
       </div>
       <div className="flex gap-2">
-        <input
-          readOnly
-          value={share.url}
-          data-testid="share-url"
-          className="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm"
-          onFocus={(e) => e.target.select()}
-        />
+        <input readOnly value={share.url} data-testid="share-url" className="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm" onFocus={(e) => e.target.select()} />
         <CopyButton value={share.url} label="Copy link" />
       </div>
       {share.password && (
         <div className="flex items-center gap-2 text-sm">
           <Lock className="size-4" /> Password:{" "}
-          <code data-testid="share-password" className="rounded bg-muted px-2 py-1">
-            {share.password}
-          </code>
+          <code data-testid="share-password" className="rounded bg-muted px-2 py-1">{share.password}</code>
           <CopyButton value={share.password} label="Copy password" />
         </div>
       )}
@@ -192,12 +175,9 @@ export function ShareView({ share, files, onReset }: Props) {
           );
         })}
       </ul>
-      {sentBytes > 0 && (
-        <ProgressBar value={percent} label={"Sent " + percent + "%"} />
-      )}
+      {sentBytes > 0 && <ProgressBar value={percent} label={"Sent " + percent + "%"} />}
       <p className="text-sm text-muted-foreground">
-        Files travel straight from this browser to the downloader. Nothing is uploaded to a
-        server, so keep this tab open until the download finishes.
+        Files stream live from this browser to the downloader and are never stored on a server, so keep this tab open until the download finishes.
       </p>
       <Button type="button" variant="outline" onClick={onReset}>
         <Plus className="size-4" /> Send more files
