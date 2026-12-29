@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Live transfer transport. The sender tab must stay open: it streams file
-// chunks to the receiver over a secure WebSocket relay topic that is unique
-// to the share link. Nothing is stored; chunks exist only in flight.
+// chunks to the receiver through this site's ephemeral relay API
+// (/api/relay), using a topic unique to the share link. Messages are held
+// only briefly in memory and are never written to storage.
 
 export const CHUNK_SIZE = 32 * 1024;
 
@@ -15,48 +16,53 @@ export function randomId(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }
 
-let mqttPromise: Promise<any> | null = null;
-
-export function loadMqtt(): Promise<any> {
-  if (typeof window === "undefined") return Promise.reject(new Error("browser only"));
-  const w = window as any;
-  if (w.mqtt) return Promise.resolve(w.mqtt);
-  if (!mqttPromise) {
-    mqttPromise = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js";
-      script.async = true;
-      script.onload = () => (w.mqtt ? resolve(w.mqtt) : reject(new Error("relay failed to load")));
-      script.onerror = () => reject(new Error("relay failed to load"));
-      document.head.appendChild(script);
-    });
-  }
-  return mqttPromise;
-}
-
 export async function connectRelay(): Promise<any> {
-  const mqtt = await loadMqtt();
-  const urls = ["wss://mqtt.eclipseprojects.io:443/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt"];
-  let lastError: any = null;
-  for (const url of urls) {
-    try {
-      const client = mqtt.connect(url, {
-        clientId: "chhurrofile-" + randomId(),
-        clean: true,
-        connectTimeout: 8000,
-        reconnectPeriod: 2000,
-      });
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("relay timeout")), 9000);
-        client.once("connect", () => { clearTimeout(timer); resolve(); });
-        client.once("error", (e: any) => { clearTimeout(timer); reject(e); });
-      });
-      return client;
-    } catch (e) {
-      lastError = e;
+  const handlers: Array<(topic: string, payload: string) => void> = [];
+  const subscriptions = new Map<string, number>();
+  let closed = false;
+  let timer: any = null;
+
+  async function poll() {
+    if (closed) return;
+    for (const [topic, since] of subscriptions) {
+      try {
+        const res = await fetch("/api/relay?topic=" + encodeURIComponent(topic) + "&since=" + since, { cache: "no-store" });
+        if (!res.ok) continue;
+        const data = await res.json();
+        for (const m of data.messages || []) {
+          subscriptions.set(topic, Math.max(subscriptions.get(topic) || 0, m.seq));
+          handlers.forEach((h) => h(topic, m.payload));
+        }
+        if (typeof data.seq === "number") {
+          subscriptions.set(topic, Math.max(subscriptions.get(topic) || 0, data.seq));
+        }
+      } catch {}
     }
+    timer = setTimeout(poll, 600);
   }
-  throw lastError || new Error("relay unavailable");
+
+  const client = {
+    subscribe(topic: string, _opts: any, cb?: () => void) {
+      if (!subscriptions.has(topic)) subscriptions.set(topic, 0);
+      if (cb) cb();
+    },
+    publish(topic: string, payload: string) {
+      fetch("/api/relay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic, payload }),
+      }).catch(() => {});
+    },
+    on(event: string, handler: any) {
+      if (event === "message") handlers.push(handler);
+    },
+    end() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+    },
+  };
+  poll();
+  return client;
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
