@@ -125,6 +125,16 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  useEffect(() => {
+    try {
+      let v = localStorage.getItem('cf_vid');
+      if (!v) { v = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('cf_vid', v); }
+      const send = (view: boolean) => { fetch('/api/relay?track=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v, view }), keepalive: true }).catch(() => {}); };
+      send(true);
+      const id = setInterval(() => send(false), 30000);
+      return () => clearInterval(id);
+    } catch { /* stats are best-effort */ }
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

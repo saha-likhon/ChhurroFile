@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { LayoutDashboard, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -28,12 +28,6 @@ export function SiteNav() {
               {l.label}
             </Link>
           ))}
-          <Link
-            to="/admin"
-            className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-navy-3 px-3 py-1.5 text-sm font-medium text-navy-foreground transition-colors hover:bg-navy-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-          >
-            <LayoutDashboard className="size-4" aria-hidden="true" /> Admin Dashboard
-          </Link>
         </nav>
         <div className="flex items-center gap-2">
           <Button asChild size="sm" className="h-9 font-bold">
@@ -62,11 +56,6 @@ export function SiteNav() {
                     </Link>
                   </SheetClose>
                 ))}
-                <SheetClose asChild>
-                  <Link to="/admin" className="py-3 text-base font-medium">
-                    Admin Dashboard
-                  </Link>
-                </SheetClose>
               </nav>
             </SheetContent>
           </Sheet>

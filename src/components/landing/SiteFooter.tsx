@@ -29,7 +29,7 @@ export function SiteFooter() {
             <h2 className="text-xs font-semibold tracking-wider text-navy-muted uppercase">Support</h2>
             <ul className="mt-3 space-y-2">
               <li><Link to="/" hash="faq" className={linkCls}>FAQ</Link></li>
-              <li><Link to="/admin" className={linkCls}>Admin Dashboard</Link></li>
+              <li></li>
             </ul>
           </nav>
           <nav aria-label="Legal">
