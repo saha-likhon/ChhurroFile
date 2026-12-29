@@ -36,7 +36,7 @@ export function loadMqtt(): Promise<any> {
 
 export async function connectRelay(): Promise<any> {
   const mqtt = await loadMqtt();
-  const urls = ["wss://broker.emqx.io:8084/mqtt", "wss://test.mosquitto.org:8081/mqtt"];
+  const urls = ["wss://mqtt.eclipseprojects.io:443/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://broker.emqx.io:8084/mqtt"];
   let lastError: any = null;
   for (const url of urls) {
     try {
