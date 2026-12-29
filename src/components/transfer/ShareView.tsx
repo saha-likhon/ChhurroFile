@@ -182,7 +182,7 @@ export function ShareView({ share, files, onReset }: Props) {
       </div>
       <ul className="space-y-2">
         {files.map((f) => {
-          const Icon = iconFor(f.file.name);
+          const Icon = iconFor(f.file);
           return (
             <li key={f.path} className="flex items-center gap-2 text-sm">
               <Icon className="size-4 shrink-0" />
