@@ -44,7 +44,7 @@ export default async function handler(req,res){
    if(!safeEq(url.searchParams.get('ops'),process.env.CF_ADMIN_ROUTE_TOKEN)&&req.headers['x-cf-ops-route']!=='1'){res.writeHead(404);return res.end('Not found')}
    if(!process.env.CF_ADMIN_PASSWORD_SHA256){res.writeHead(503,{'Content-Type':'text/plain'});return res.end('Ops dashboard is not configured')}
    if(req.method==='POST'){const b=body(req);if(b.logout){return html(res,200,'<!doctype html><meta http-equiv=refresh content="0"><p>Logged out.</p>',{'Set-Cookie':'cf_ops=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0'})}
-     if(safeEq(sha(b.password||''),process.env.CF_ADMIN_PASSWORD_SHA256)){res.writeHead(303,{Location:req.url,'Set-Cookie':'cf_ops='+encodeURIComponent(session())+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800','Cache-Control':'no-store'});return res.end()}
+     if(safeEq(sha(b.password||''),process.env.CF_ADMIN_PASSWORD_SHA256)){res.writeHead(303,{Location:process.env.CF_ADMIN_ROUTE||req.url,'Set-Cookie':'cf_ops='+encodeURIComponent(session())+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800','Cache-Control':'no-store'});return res.end()}
      return loginPage(res,'Incorrect password')}
    return authed(req)?dashboard(req,res):loginPage(res);
  }
