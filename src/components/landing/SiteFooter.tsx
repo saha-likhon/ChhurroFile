@@ -12,7 +12,7 @@ export function SiteFooter() {
           <div>
             <Logo onDark />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-navy-muted">
-              Free browser-to-browser file sharing. No account, no server upload, and a password and
+              Free direct-first file sharing, with a temporary relay only if needed. No account, no permanent file storage, and a password and
               expiry on every link.
             </p>
           </div>
@@ -42,7 +42,7 @@ export function SiteFooter() {
         </div>
         <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-navy-3 pt-6 text-xs text-navy-muted">
           <p>© 2026 ChhurroFile. All rights reserved.</p>
-          <p>Files are never stored on a server.</p>
+          <p>No file library on our servers.</p>
         </div>
       </div>
     </footer>
