@@ -155,9 +155,9 @@ function DownloadPage() {
           if (elapsed > 0.5) setSpeed(receivedBytes / elapsed);
         } else if (msg.type === "file-end") {
           if (!current) return;
-          const blob = new Blob(current.parts, { type: current.meta.type || "application/octet-stream" });
+          const blob = new Blob(current.parts, { type: current.meta.mime || metaFiles[msg.index]?.type || "application/octet-stream" });
           const url = URL.createObjectURL(blob);
-          const name = current.meta.path.split("/").pop() || "download";
+          const name = current.meta.name || current.meta.path?.split("/").pop() || "download";
           // Verify we really hold the whole file before offering to save it.
           if (blob.size !== current.meta.size) {
             setMessage(`Warning: ${name} arrived incomplete (${blob.size.toLocaleString()} of ${current.meta.size.toLocaleString()} bytes). You can still try saving it, or download again.`);
