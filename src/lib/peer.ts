@@ -77,8 +77,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function debugLog(message: string) { try { console.log('[chhurro]', message); if (!location.search.includes('debug')) return; let el = document.getElementById('chhurro-debug'); if (!el) { el = document.createElement('div'); el.id = 'chhurro-debug'; el.setAttribute('style', 'position:fixed;left:0;bottom:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:8px;max-width:90vw;white-space:pre-wrap'); document.body.appendChild(el); } el.textContent += message + '
-'; } catch {} } type Envelope = { topic: string; payload: string };
+function debugLog(message: string) { try { console.log('[chhurro]', message); if (!location.search.includes('debug')) return; let el = document.getElementById('chhurro-debug'); if (!el) { el = document.createElement('div'); el.id = 'chhurro-debug'; el.setAttribute('style', 'position:fixed;left:0;bottom:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:8px;max-width:90vw;white-space:pre-wrap'); document.body.appendChild(el); } el.textContent += message + ' | ';  } catch {} } type Envelope = { topic: string; payload: string };
 
 export async function connectRelay(): Promise<any> {
   const handlers: Array<(topic: string, payload: string) => void> = [];
