@@ -22,7 +22,7 @@ function SendPage() {
         <p className="mx-auto mt-3 max-w-xl text-center text-sm leading-relaxed text-navy-muted">
           Drop your files, choose expiry and a password, then share the link — or give the receiver the Link ID (username) and password to enter on the Receive page. Keep this tab open until they have saved the files. Links allow up to 5 downloads.
         </p>
-        <div className="mx-auto mt-8 max-w-xl">
+        <div className="mx-auto mt-8 max-w-xl rounded-3xl bg-card p-4 text-card-foreground shadow-card sm:p-6">
           <TransferPanel />
         </div>
         <p className="mt-6 text-center text-sm text-navy-muted">
