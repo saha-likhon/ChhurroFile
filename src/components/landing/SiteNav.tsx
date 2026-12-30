@@ -29,7 +29,7 @@ export function SiteNav() {
             <Link to="/receive">Receive files — free</Link>
           </Button>
           <Button asChild size="sm" className="h-9 px-2 text-xs font-bold sm:px-3 sm:text-sm">
-            <Link to="/" hash="send">Send files — free</Link>
+            <Link to="/send">Send files — free</Link>
           </Button>
           <Sheet>
             <SheetTrigger asChild>
