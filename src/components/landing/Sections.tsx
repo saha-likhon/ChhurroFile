@@ -50,10 +50,10 @@ export function Hero() {
               <span className="text-primary">No upload wait.</span>
             </h1>
             <p className="mt-5 max-w-md text-lg leading-relaxed text-navy-muted">
-              Drop your files, get a link, and they travel straight from your browser to theirs.
+              Drop your files, get a link, and they travel directly from your browser to theirs when possible, or via a short-lived relay if the network blocks a direct connection.
             </p>
             <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
-              {["100% free", "No sign-up", "Files never stored on a server"].map((t) => (
+              {["100% free", "No sign-up", "No file library on our servers"].map((t) => (
                 <li key={t} className="flex items-center gap-1.5">
                   <Check className="size-4 text-primary" aria-hidden="true" /> {t}
                 </li>
@@ -67,7 +67,7 @@ export function Hero() {
                   <div className="absolute inset-x-0 top-1/2 border-t-2 border-dashed border-primary" />
                   <span className="absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-navy-3 bg-navy px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-navy-muted">
                     <Server className="size-3" />
-                    <span className="line-through">server</span>
+                    <span>relay if needed</span>
                   </span>
                 </div>
                 <Node icon={MonitorSmartphone} label="Up to 5 people" />
@@ -96,7 +96,7 @@ function Node({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
 }
 
 const FACTS = [
-  { value: "0 bytes", label: "stored on our servers" },
+  { value: "No", label: "permanent file storage" },
   { value: "5", label: "downloaders per link, maximum" },
   { value: "1h · 24h · 7d", label: "expiry, your choice" },
   { value: "$0", label: "no paid plan, no trial" },
@@ -120,7 +120,7 @@ export function FactStrip() {
 const STEPS = [
   {
     title: "Drop files",
-    text: "Drag in files or whole folders. They stay on your device — there is no upload step, so the link is ready in a second.",
+    text: "Drag in files or whole folders. Your files stay on your device, so the link is ready in a second. If a direct connection is not possible, small pieces pass through a temporary relay and are deleted within an hour.",
   },
   {
     title: "Share link + password",
@@ -161,11 +161,11 @@ export function HowItWorks() {
 
 const BENEFITS: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: UserX, title: "No account", text: "No sign-up form, no email address, no verification. Open the page and send." },
-  { icon: CloudOff, title: "No server upload or storage", text: "Files are never uploaded to us or kept anywhere. They exist only on your device and your recipients'." },
+  { icon: CloudOff, title: "Direct first, relay only if needed", text: "Files go directly between browsers when possible. If a direct connection is not possible, small pieces pass through a temporary relay, are deleted within an hour, and we never keep a copy." },
   { icon: Gift, title: "All free", text: "Every feature is free. There is no premium tier, no file-size paywall and no trial clock." },
   { icon: KeyRound, title: "Password + expiry", text: "Each link can carry a password and expires after 1 hour, 24 hours or 7 days. Five wrong passwords lock it." },
   { icon: Users, title: "Up to 5 downloaders", text: "A link works for at most five downloads, so it cannot spread beyond the people you meant it for." },
-  { icon: Waypoints, title: "Direct browser-to-browser", text: "Data travels over a direct connection between browsers. Speed depends on your connections, not our servers." },
+  { icon: Waypoints, title: "Direct browser-to-browser", text: "We try a direct connection between browsers first. If the network blocks that, a temporary relay carries small pieces, which are deleted within an hour." },
 ];
 
 export function Why() {
@@ -195,7 +195,7 @@ export function Why() {
 type Cell = { tone: "good" | "bad" | "neutral"; text: string };
 const ROWS: { feature: string; us: Cell; them: Cell }[] = [
   { feature: "Account required", us: { tone: "good", text: "No" }, them: { tone: "bad", text: "Usually" } },
-  { feature: "Files stored on a server", us: { tone: "good", text: "Never" }, them: { tone: "bad", text: "Yes, until deleted" } },
+  { feature: "Permanent file storage", us: { tone: "good", text: "No — temporary relay only when direct fails" }, them: { tone: "bad", text: "Yes, until deleted" } },
   { feature: "Wait for upload before sharing", us: { tone: "good", text: "No" }, them: { tone: "bad", text: "Yes" } },
   { feature: "Password and expiry", us: { tone: "good", text: "Included" }, them: { tone: "neutral", text: "Often a paid feature" } },
   { feature: "Price", us: { tone: "good", text: "Free" }, them: { tone: "neutral", text: "Free tier with limits" } },
@@ -255,11 +255,11 @@ const FAQS = [
   },
   {
     q: "Where are files stored?",
-    a: "Nowhere but your own device. ChhurroFile never uploads or keeps your files on a server. When someone downloads, the data goes directly from your browser to theirs.",
+    a: "Your files stay on your device and there is no file library on our servers. When someone downloads, the data goes directly from your browser to theirs when possible; if a direct connection is not possible, small pieces pass through a temporary relay and are deleted within an hour. We never keep a copy.",
   },
   {
     q: "Why do I have to keep the tab open?",
-    a: "Because your browser is the source of the files. There is no copy on a server to fall back on, so closing the tab, or letting your computer sleep, stops any transfer in progress and makes the link unreachable until it expires.",
+    a: "Because your browser is the source of the files. We do not keep a permanent copy to fall back on, so closing the tab, or letting your computer sleep, stops any transfer in progress and makes the link unreachable until it expires.",
   },
   {
     q: "What happens after the link expires, 5 people download, or 5 wrong passwords are entered?",
@@ -267,7 +267,7 @@ const FAQS = [
   },
   {
     q: "Is it really free?",
-    a: "Yes. Because we don't store or relay your files, there are no storage bills to pass on. There is no paid plan and no limit you can pay to remove.",
+    a: "Yes. Because we keep no permanent file storage and use a relay only when a direct connection is not possible, costs stay low. There is no paid plan and no limit you can pay to remove.",
   },
 ];
 
@@ -279,7 +279,7 @@ export function Faq() {
           <Eyebrow>FAQ</Eyebrow>
           <h2 className="font-display mt-3 text-3xl font-extrabold sm:text-4xl">Questions, answered plainly.</h2>
           <p className="mt-4 max-w-sm text-muted-foreground">
-            The short version: your files go from you to them, and nowhere else.
+            The short version: your files go from you to them directly when possible, with a short-lived relay only when the network blocks a direct connection.
           </p>
         </div>
         <Accordion type="single" collapsible defaultValue="item-0" className="rounded-xl border bg-background px-5">
