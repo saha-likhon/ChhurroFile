@@ -69,7 +69,7 @@ function DownloadPage() {
   const startedAtRef = useRef(0);
   const lastActivityRef = useRef(0);
   const resetSignalRef = useRef(0);
-  const autoSaveCountRef = useRef(0);
+  const autoSaveCountRef = useRef(0); const savedRef = useRef<Saved[]>([]);
   const pendingPasswordRef = useRef<string | null>(null);
   const autoStartedRef = useRef(false);
 
@@ -100,7 +100,7 @@ function DownloadPage() {
     replyTopicRef.current = replyTopic;
     setPhase("connecting");
     setMessage("");
-    setSaved([]);
+    savedRef.current = []; setSaved([]);
     setSaveStarted({});
     autoSaveCountRef.current = 0;
     setReceived(0);
@@ -137,7 +137,7 @@ function DownloadPage() {
             seenResetSignal = resetSignalRef.current;
             receivedBytes = 0;
             startedPaths.clear();
-            setSaved([]);
+            savedRef.current = []; setSaved([]);
             setSaveStarted({});
             autoSaveCountRef.current = 0;
           }
@@ -162,7 +162,7 @@ function DownloadPage() {
           if (blob.size !== current.meta.size) {
             setMessage(`Warning: ${name} arrived incomplete (${blob.size.toLocaleString()} of ${current.meta.size.toLocaleString()} bytes). You can still try saving it, or download again.`);
           }
-          setSaved((s) => (s.some((x) => x.url === url) ? s : [...s, { name, url, size: blob.size }]));
+          savedRef.current = [...savedRef.current.filter((x) => x.name !== name), { name, url, size: blob.size }]; setSaved([...savedRef.current]); setMessage(name + " received: " + blob.size.toLocaleString() + " bytes. Tap Save below.");
           // Best-effort automatic save, one file at a time, spaced out.
           // Phones may block this — the Save buttons below are the fix.
           triggerSave(url, name, 600 + autoSaveCountRef.current * 1200);
@@ -207,7 +207,7 @@ function DownloadPage() {
     const client = clientRef.current;
     if (!client) return;
     setMessage("");
-    setSaved([]);
+    savedRef.current = []; setSaved([]);
     setSaveStarted({});
     autoSaveCountRef.current = 0;
     setReceived(0);
