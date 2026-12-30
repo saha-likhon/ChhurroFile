@@ -77,7 +77,8 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-type Envelope = { topic: string; payload: string };
+function debugLog(message: string) { try { console.log('[chhurro]', message); if (!location.search.includes('debug')) return; let el = document.getElementById('chhurro-debug'); if (!el) { el = document.createElement('div'); el.id = 'chhurro-debug'; el.setAttribute('style', 'position:fixed;left:0;bottom:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:8px;max-width:90vw;white-space:pre-wrap'); document.body.appendChild(el); } el.textContent += message + '
+'; } catch {} } type Envelope = { topic: string; payload: string };
 
 export async function connectRelay(): Promise<any> {
   const handlers: Array<(topic: string, payload: string) => void> = [];
@@ -166,7 +167,7 @@ export async function connectRelay(): Promise<any> {
 
   function setupConnection(conn: any) {
     connections.add(conn);
-    conn.on("open", () => flushPending(conn));
+    conn.on("open", () => { debugLog(role + ' conn open'); flushPending(conn); });
     conn.on("data", (raw: any) => {
       let env: any = raw;
       if (typeof raw === "string") {
@@ -218,11 +219,11 @@ export async function connectRelay(): Promise<any> {
           ? new PeerCtor(peerIdForShare(shareId), { debug: 0 })
           : new PeerCtor({ debug: 0 });
       peer = created;
-      created.on("open", () => {
+      created.on("open", (id: any) => { debugLog(role + ' peer open ' + id);
         if (role === "receiver") void connectToSender();
       });
       if (role === "sender") {
-        created.on("connection", (conn: any) => setupConnection(conn));
+        created.on("connection", (conn: any) => { debugLog('sender incoming connection'); setupConnection(conn); });
       }
       created.on("disconnected", () => {
         if (!closed && !created.destroyed) {
@@ -232,7 +233,7 @@ export async function connectRelay(): Promise<any> {
         }
       });
       created.on("error", (err: any) => {
-        const type = err?.type || "";
+        const type = err?.type || ""; debugLog(role + ' peer error ' + type + ' ' + (err?.message || ''));
         if (closed) return;
         if (type === "peer-unavailable") {
           // Receiver: sender tab not (yet) registered. Keep retrying;
@@ -264,7 +265,7 @@ export async function connectRelay(): Promise<any> {
       await ensurePeer();
       return;
     }
-    if (connecting) return;
+    if (peer && !peer.open && !peer.disconnected) { later(() => void connectToSender(), 500); return; } if (connecting) return; debugLog('receiver connecting to ' + peerIdForShare(shareId));
     for (const conn of connections) {
       if (conn.open) {
         flushPending(conn);
@@ -315,7 +316,7 @@ export async function connectRelay(): Promise<any> {
       kind === "subscribe" ? (isRequest ? "sender" : "receiver") : isRequest ? "receiver" : "sender";
     if (!role) {
       role = inferred;
-      shareId = shareIdFromTopic(topic);
+      shareId = shareIdFromTopic(topic); debugLog(role + ' for share ' + shareId);
       void ensurePeer();
     }
   }
