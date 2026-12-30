@@ -118,7 +118,7 @@ function ReceivePage() {
           </form>
           <p className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-            Files travel directly from the sender's device to yours. Nothing is uploaded to a server, and the password is never put in the web address.
+            Files travel directly from the sender's device to yours when possible. If a direct connection is not possible, small pieces pass through a temporary relay and are deleted within an hour, and the password is never put in the web address.
           </p>
         </div>
       </main>
