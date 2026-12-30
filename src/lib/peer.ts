@@ -17,7 +17,7 @@ export type ShareFileMeta = { name: string; path: string; size: number; type: st
 export function requestTopic(shareId: string): string { return "chhurrofile/" + shareId + "/req"; }
 export function randomId(): string { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
 
-const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"];
+const BROKERS = ["wss://mqtt.eclipseprojects.io:443/mqtt", "wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt", "wss://test.mosquitto.org:8081/mqtt"];
 const MQTT_SOURCES = ["https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js", "https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"];
 let mqttPromise: Promise<any> | null = null;
 function loadMqtt(): Promise<any> {
@@ -66,7 +66,7 @@ export async function connectRelay(): Promise<any> {
       if (closed) return;
       const url = BROKERS[brokerIndex % BROKERS.length];
       debugLog("mqtt connecting " + url);
-      client = mqtt.connect(url, { clientId: "chhurro-" + randomId(), clean: true, connectTimeout: 10000, reconnectPeriod: 2000, keepalive: 30 });
+      client = mqtt.connect(url, { clientId: "chhurro-" + randomId(), clean: true, connectTimeout: 10000, reconnectPeriod: 0, keepalive: 30 });
       client.on("connect", () => {
         connected = true;
         debugLog("mqtt connected");
@@ -77,7 +77,7 @@ export async function connectRelay(): Promise<any> {
         const text = payload.toString();
         for (const h of handlers) { try { h(topic, text); } catch {} }
       });
-      client.on("close", () => { connected = false; debugLog("mqtt closed"); });
+      client.on("close", () => { const was = connected; connected = false; debugLog("mqtt closed"); if (!closed) { if (!was) brokerIndex += 1; try { client.end(true); } catch {} setTimeout(() => { if (!closed) void start(); }, 1500); } });
       client.on("offline", () => { connected = false; debugLog("mqtt offline"); });
       client.on("error", (err: any) => {
         debugLog("mqtt error " + (err?.message || err));
