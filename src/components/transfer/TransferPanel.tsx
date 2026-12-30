@@ -154,7 +154,7 @@ export function TransferPanel() {
               {dragging ? "Drop to add them" : "Drag files or folders here"}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Any type, any size. Nothing is uploaded — files stay on your device.
+              Any type, any size. Your files stay on your device. If a direct connection is not possible, small pieces pass through a temporary relay and are deleted within an hour.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button type="button" variant="outline" className="bg-card font-semibold" onClick={() => fileInput.current?.click()}>
