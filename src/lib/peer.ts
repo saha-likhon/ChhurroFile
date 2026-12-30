@@ -37,7 +37,7 @@ const PEERJS_SOURCES = [
 
 const ICE_CONFIG = { iceServers: [ { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:openrelay.metered.ca:443' }, { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' }, { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }, { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }, { urls: 'turn:0.peerjs.com:3478', username: 'peerjs', credential: 'peerjsp' } ] }; let peerCtorPromise: Promise<any> | null = null;
 
-let peerCtorPromise: Promise<any> | null = null; function loadPeerCtor(): Promise<any> {
+function loadPeerCtor(): Promise<any> {
   const w = window as any;
   if (w.Peer) return Promise.resolve(w.Peer);
   if (!peerCtorPromise) {
