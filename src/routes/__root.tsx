@@ -87,14 +87,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "ChhurroFile" },
       { property: "og:description", content: "Free peer-to-peer file sharing. No account, no server upload, password and expiry on every link." },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:card", content: "summary_large_image" }, { property: "og:image", content: "https://chhurrofile.vercel.app/7eb2e7d809a7b0a5f2e1ac7366c041a86d53f958534746bab6e6408fc528a4ac.jpg" }, { name: "twitter:image", content: "https://chhurrofile.vercel.app/7eb2e7d809a7b0a5f2e1ac7366c041a86d53f958534746bab6e6408fc528a4ac.jpg" },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "icon", href: "/7eb2e7d809a7b0a5f2e1ac7366c041a86d53f958534746bab6e6408fc528a4ac.jpg", type: "image/jpeg" }, { rel: "apple-touch-icon", href: "/7eb2e7d809a7b0a5f2e1ac7366c041a86d53f958534746bab6e6408fc528a4ac.jpg" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
