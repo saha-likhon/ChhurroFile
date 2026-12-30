@@ -141,10 +141,10 @@ function DownloadPage() {
             setSaveStarted({});
             autoSaveCountRef.current = 0;
           }
-          if (!startedPaths.has(msg.file.path)) {
-            startedPaths.add(msg.file.path);
+          if (!startedPaths.has(msg.path)) {
+            startedPaths.add(msg.path);
           }
-          current = { meta: msg.file, parts: [] };
+          current = { meta: msg, parts: [] };
         } else if (msg.type === "chunk") {
           if (!current) return;
           const bytes = base64ToBytes(msg.data);
@@ -170,15 +170,15 @@ function DownloadPage() {
           current = null;
         } else if (msg.type === "done") {
           setPhase("done");
-        } else if (msg.type === "password-wrong") {
+        } else if (msg.type === "auth-failed") {
           setMessage("That password is wrong. Check it and try again.");
           setPassword("");
           pendingPasswordRef.current = null;
           autoStartedRef.current = false;
           resetSignalRef.current += 1;
           setPhase("ready");
-        } else if (msg.type === "limit-reached") {
-          setMessage("This link has reached its download limit (max 5).");
+        } else if (msg.type === "error") {
+          setMessage(msg.message || "This link has reached its download limit (max 5).");
           setPhase("ready");
         } else if (msg.type === "expired") {
           setMessage("This link has expired. Ask the sender for a new one.");
@@ -187,7 +187,7 @@ function DownloadPage() {
       });
       client.subscribe(replyTopic, { qos: 1 }, (err: any) => {
         if (err || cancelled) return;
-        client.publish(requestTopic(id), JSON.stringify({ type: "meta-request", replyTopic }), { qos: 1 });
+        client.publish(requestTopic(id), JSON.stringify({ type: "hello", replyTopic }), { qos: 1 });
       });
       window.setTimeout(() => {
         if (!cancelled && !gotMeta) setPhase((p) => (p === "connecting" ? "offline" : p));
@@ -218,7 +218,7 @@ function DownloadPage() {
     setPhase("downloading");
     client.publish(
       requestTopic(id),
-      JSON.stringify({ type: "download-request", replyTopic: replyTopicRef.current, password: passwordOverride ?? password }),
+      JSON.stringify({ type: "download", replyTopic: replyTopicRef.current, password: passwordOverride ?? password }),
       { qos: 1 },
     );
   };
