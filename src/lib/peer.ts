@@ -35,9 +35,9 @@ const PEERJS_SOURCES = [
   "https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js",
 ];
 
-let peerCtorPromise: Promise<any> | null = null;
+const ICE_CONFIG = { iceServers: [ { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:openrelay.metered.ca:443' }, { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' }, { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }, { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }, { urls: 'turn:0.peerjs.com:3478', username: 'peerjs', credential: 'peerjsp' } ] }; let peerCtorPromise: Promise<any> | null = null;
 
-function loadPeerCtor(): Promise<any> {
+let peerCtorPromise: Promise<any> | null = null; function loadPeerCtor(): Promise<any> {
   const w = window as any;
   if (w.Peer) return Promise.resolve(w.Peer);
   if (!peerCtorPromise) {
@@ -77,7 +77,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function debugLog(message: string) { try { console.log('[chhurro]', message); if (!location.search.includes('debug')) return; let el = document.getElementById('chhurro-debug'); if (!el) { el = document.createElement('div'); el.id = 'chhurro-debug'; el.setAttribute('style', 'position:fixed;left:0;bottom:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:8px;max-width:90vw;white-space:pre-wrap'); document.body.appendChild(el); } el.textContent += message + ' | ';  } catch {} } type Envelope = { topic: string; payload: string };
+type Envelope = { topic: string; payload: string };function debugLog(message: string) { try { console.log('[chhurro]', message); if (!location.search.includes('debug')) return; let el = document.getElementById('chhurro-debug'); if (!el) { el = document.createElement('div'); el.id = 'chhurro-debug'; el.setAttribute('style', 'position:fixed;left:0;bottom:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:8px;max-width:90vw;white-space:pre-wrap'); document.body.appendChild(el); } el.textContent += message + ' | ';  } catch {} } type Envelope = { topic: string; payload: string };
 
 export async function connectRelay(): Promise<any> {
   const handlers: Array<(topic: string, payload: string) => void> = [];
@@ -215,8 +215,8 @@ export async function connectRelay(): Promise<any> {
       if (closed || peer) return;
       const created =
         role === "sender"
-          ? new PeerCtor(peerIdForShare(shareId), { debug: 0 })
-          : new PeerCtor({ debug: 0 });
+          ? new PeerCtor(peerIdForShare(shareId), { debug: 0, config: ICE_CONFIG })
+          : new PeerCtor({ debug: 0, config: ICE_CONFIG });
       peer = created;
       created.on("open", (id: any) => { debugLog(role + ' peer open ' + id);
         if (role === "receiver") void connectToSender();
@@ -264,7 +264,7 @@ export async function connectRelay(): Promise<any> {
       await ensurePeer();
       return;
     }
-    if (peer && !peer.open && !peer.disconnected) { later(() => void connectToSender(), 500); return; } if (connecting) return; debugLog('receiver connecting to ' + peerIdForShare(shareId));
+    if (peer && !peer.open && !peer.disconnected) { later(() => void connectToSender(), 500); return; } if (connecting) return; if (connecting) return; debugLog('receiver connecting to ' + peerIdForShare(shareId));
     for (const conn of connections) {
       if (conn.open) {
         flushPending(conn);
