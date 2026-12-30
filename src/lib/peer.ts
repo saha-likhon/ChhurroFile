@@ -9,57 +9,97 @@
 // cursor polling that never skips messages. Protocol unchanged: hello/
 // meta, password, expiry, max 5 downloaders, sender tab must stay open.
 
-export const CHUNK_SIZE = 32 * 1024;
+export const CHUNK_SIZE = 256 * 1024;
 export type ShareFileMeta = { name: string; path: string; size: number; type: string };
 export function requestTopic(shareId: string): string { return "chhurrofile/" + shareId + "/req"; }
 export function randomId(): string { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
 function debugLog(message: string) { try { console.log("[chhurro]", message); if (!location.search.includes("debug")) return; let el = document.getElementById("chhurro-debug"); if (!el) { el = document.createElement("div"); el.id = "chhurro-debug"; el.setAttribute("style", "position:fixed;left:0;bottom:0;z-index:99999;background:#000;color:#0f0;font:12px monospace;padding:8px;max-width:95vw;white-space:pre-wrap"); document.body.appendChild(el); } el.textContent += message + " | "; } catch {} }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Optimised transport (same protocol/messages): 256KB chunks instead of
+// 32KB, publishes batched into ~1.4MB POSTs with up to 4 in parallel
+// (sequence numbers let the receiver reorder batches and drop retry
+// duplicates), and polling with no delay while data flows instead of a
+// fixed 300ms sleep after every poll. Before: one sequential POST per
+// 32KB chunk, each costing a full round trip (~0.5s measured).
+const BATCH_MAX_CHARS = 1_400_000;
+const BATCH_MAX_MESSAGES = 8;
+const MAX_PARALLEL_POSTS = 4;
+const MAX_PENDING_CHARS = 12_000_000;
 export async function connectRelay(): Promise<any> {
-  const handlers: Array<(topic: string, payload: string) => void> = [];
-  const cursors = new Map<string, number>();
-  const timers: any[] = [];
+  let handler: ((topic: string, payload: string) => void) | null = null;
   let closed = false;
-  let chain: Promise<void> = Promise.resolve();
-  async function poll(topic: string) {
-    while (!closed) {
+  type Out = { seq: number; queue: string[]; queueChars: number; pendingChars: number; inFlight: number; timer: any; waiters: Array<() => void> };
+  const outs = new Map<string, Out>();
+  const outFor = (topic: string): Out => {
+    let o = outs.get(topic);
+    if (!o) { o = { seq: 0, queue: [], queueChars: 0, pendingChars: 0, inFlight: 0, timer: null, waiters: [] }; outs.set(topic, o); }
+    return o;
+  };
+  const notify = (o: Out) => o.waiters.splice(0).forEach((fn) => fn());
+  async function postBatch(topic: string, payloads: string[]) {
+    for (let attempt = 0; attempt < 30 && !closed; attempt++) {
       try {
-        const since = cursors.get(topic) || 0;
-        const r = await fetch("/api/relay2?topic=" + encodeURIComponent(topic) + "&since=" + since, { cache: "no-store" });
-        if (r.ok) {
-          const data = await r.json();
-          const messages: string[] = data.messages || [];
-          if (messages.length) debugLog("recv " + messages.length + " on " + topic);
-          cursors.set(topic, typeof data.next === "number" ? data.next : since + messages.length);
-          for (const payload of messages) for (const h of handlers) { try { h(topic, payload); } catch {} }
-          if (messages.length >= 100) continue;
-        } else debugLog("poll " + r.status);
-      } catch (e: any) { debugLog("poll error " + (e?.message || e)); }
-      await sleep(300);
+        const r = await fetch("/api/relay2", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic, payloads }), keepalive: payloads.join("").length < 60_000 });
+        if (r.ok) return;
+      } catch { /* retry below */ }
+      await sleep(Math.min(2000, 250 * (attempt + 1)));
     }
   }
-  return {
-    subscribe(topic: string, _opts: any, cb?: () => void) {
-      if (!cursors.has(topic)) { cursors.set(topic, 0); debugLog("subscribe " + topic); void poll(topic); }
-      if (cb) cb();
+  function pump(topic: string, o: Out) {
+    while (o.inFlight < MAX_PARALLEL_POSTS && o.queue.length > 0) {
+      const batch: string[] = []; let chars = 0;
+      while (o.queue.length > 0 && batch.length < BATCH_MAX_MESSAGES && (batch.length === 0 || chars + o.queue[0].length <= BATCH_MAX_CHARS)) {
+        const item = o.queue.shift()!; batch.push(item); chars += item.length; o.queueChars -= item.length;
+      }
+      o.inFlight++;
+      void postBatch(topic, batch).finally(() => { o.inFlight--; o.pendingChars -= chars; pump(topic, o); notify(o); });
+    }
+  }
+  const client: any = {
+    on(_event: string, fn: any) { handler = fn; },
+    async publish(topic: string, payload: string) {
+      const o = outFor(topic);
+      let msg: any;
+      try { msg = JSON.parse(payload); } catch { msg = { __raw: payload }; }
+      msg.seq = o.seq++;
+      const item = JSON.stringify(msg);
+      o.queue.push(item); o.queueChars += item.length; o.pendingChars += item.length;
+      if (o.queueChars >= BATCH_MAX_CHARS || o.queue.length >= BATCH_MAX_MESSAGES) {
+        if (o.timer) { clearTimeout(o.timer); o.timer = null; }
+        pump(topic, o);
+      } else if (!o.timer) {
+        o.timer = setTimeout(() => { o.timer = null; pump(topic, o); }, 15);
+      }
+      while (o.pendingChars > MAX_PENDING_CHARS && !closed) await new Promise<void>((r) => o.waiters.push(r));
     },
-    publish(topic: string, payload: string) {
-      if (closed) return;
-      chain = chain.then(async () => {
-        for (let attempt = 0; attempt < 8 && !closed; attempt++) {
+    subscribe(topic: string, _opts: any, cb?: (err: any) => void) {
+      void (async () => {
+        let since = 0; let expectedSeq = 0; let emptyStreak = 0;
+        const buffered = new Map<number, string>();
+        let first = true;
+        while (!closed) {
+          let messages: string[] = [];
           try {
-            const r = await fetch("/api/relay2", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic, payload }) });
-            if (r.ok) return;
-            debugLog("publish " + r.status);
-          } catch (e: any) { debugLog("publish error " + (e?.message || e)); }
-          await sleep(400 * (attempt + 1));
+            const r = await fetch(`/api/relay2?topic=${encodeURIComponent(topic)}&since=${since}`, { cache: "no-store" });
+            if (r.ok) { const d = await r.json(); messages = d.messages || []; since = d.next ?? since + messages.length; }
+          } catch { await sleep(400); continue; }
+          if (first) { first = false; cb?.(null); }
+          if (messages.length === 0) { emptyStreak++; await sleep(Math.min(400, 40 * 2 ** Math.min(emptyStreak - 1, 4))); continue; }
+          emptyStreak = 0;
+          for (const raw of messages) {
+            let seq: number | null = null;
+            try { const m = JSON.parse(raw); if (typeof m.seq === "number") seq = m.seq; } catch { /* raw */ }
+            if (seq === null) handler?.(topic, raw);
+            else if (seq >= expectedSeq && !buffered.has(seq)) buffered.set(seq, raw);
+          }
+          while (buffered.has(expectedSeq)) { const raw = buffered.get(expectedSeq)!; buffered.delete(expectedSeq); expectedSeq++; handler?.(topic, raw); }
         }
-      });
+      })();
     },
-    on(event: string, handler: any) { if (event === "message") handlers.push(handler); },
-    end() { closed = true; for (const t of timers) clearTimeout(t); },
+    end() { closed = true; },
   };
+  return client;
 }
 export function bytesToBase64(bytes: Uint8Array): string { let binary = ""; const step = 8192; for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step)); return btoa(binary); }
 export function base64ToBytes(base64: string): Uint8Array { const binary = atob(base64); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i); return bytes; }

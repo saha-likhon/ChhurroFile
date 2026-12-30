@@ -98,19 +98,18 @@ export function ShareView({ share, files, onReset }: Props) {
             let sent = 0;
             for (let i = 0; i < files.length; i++) {
               const file = files[i].file;
-              publish(reply, { ...meta[i], mime: meta[i].type, type: "file-start", index: i });
+              await publish(reply, { ...meta[i], mime: meta[i].type, type: "file-start", index: i });
               let offset = 0;
               while (offset < file.size) {
                 const buf = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
-                publish(reply, { type: "chunk", index: i, data: bytesToBase64(new Uint8Array(buf)) });
+                await publish(reply, { type: "chunk", index: i, data: bytesToBase64(new Uint8Array(buf)) });
                 offset += buf.byteLength;
                 sent += buf.byteLength;
                 setSentBytes(sent);
-                await sleep(10);
               }
-              publish(reply, { type: "file-end", index: i });
+              await publish(reply, { type: "file-end", index: i });
             }
-            publish(reply, { type: "done" });
+            await publish(reply, { type: "done" });
             downloadsRef.current += 1;
             setDownloaders(downloadsRef.current);
             setStatus("Download complete. Still sharing — keep this tab open.");

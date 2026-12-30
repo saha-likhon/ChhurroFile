@@ -162,7 +162,7 @@ function DownloadPage() {
           if (blob.size !== current.meta.size) {
             setMessage(`Warning: ${name} arrived incomplete (${blob.size.toLocaleString()} of ${current.meta.size.toLocaleString()} bytes). You can still try saving it, or download again.`);
           }
-          savedRef.current = [...savedRef.current.filter((x) => x.name !== name), { name, url, size: blob.size }]; setSaved([...savedRef.current]); setMessage(name + " received: " + blob.size.toLocaleString() + " bytes. Tap Save below.");
+          savedRef.current = [...savedRef.current.filter((x) => x.name !== name), { name, url, size: blob.size }]; setSaved([...savedRef.current]); setMessage("Received. Tap Save to keep it on this device.");
           // Best-effort automatic save, one file at a time, spaced out.
           // Phones may block this — the Save buttons below are the fix.
           triggerSave(url, name, 600 + autoSaveCountRef.current * 1200);
@@ -266,13 +266,12 @@ function DownloadPage() {
           ) : (
             <>
               <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-secondary text-muted-foreground">{phase === "done" ? <CheckCircle2 className="size-6" aria-hidden="true" /> : <FileDown className="size-6" aria-hidden="true" />}</span>
-              <h1 className="font-display mt-4 text-2xl font-extrabold">{phase === "done" ? "Files received — now save each file" : "Files shared with you"}</h1>
+              <h1 className="font-display mt-4 text-2xl font-extrabold">{phase === "done" ? "Download complete" : "Files shared with you"}</h1>
               {phase === "done" && (
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  Transfer finished. We tried to save automatically, but phones often block that. Check your Downloads / Files app — for any file that is missing, tap its <strong>Save</strong> button below. If Save does nothing, tap <strong>Open</strong>, then use Share → Save to Files (iPhone) or long-press → Save / Download (Android).
-                </p>
+                  Tap Save to keep each file on this device.</p>
               )}
-              <ul className="mt-4 space-y-2 text-left" data-testid="receive-files">
+              <ul className={"mt-4 space-y-2 text-left" + (phase === "done" ? " hidden" : "")} data-testid="receive-files">
                 {files.map((f) => (
                   <li key={f.path} className="flex items-center gap-2 text-sm"><span className="min-w-0 flex-1 truncate">{f.path}</span><span className="text-muted-foreground">{formatBytes(f.size)} ({f.size.toLocaleString()} bytes)</span></li>
                 ))}
@@ -303,7 +302,7 @@ function DownloadPage() {
                         <p className="text-xs text-muted-foreground">{formatBytes(s.size)} · {s.size.toLocaleString()} bytes{saveStarted[s.url] ? " · save started — check Downloads" : ""}</p>
                         <div className="mt-2 flex gap-2">
                           <a href={s.url} download={s.name} onClick={() => markSaveStarted(s.url)} data-testid="save-file" className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-sm font-bold text-primary-foreground">
-                            <Save className="size-4" aria-hidden="true" /> Save {s.name}
+                            <Save className="size-4" aria-hidden="true" /> Save
                           </a>
                           <a href={s.url} target="_blank" rel="noopener" data-testid="open-file" className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-bold">
                             <ExternalLink className="size-4" aria-hidden="true" /> Open
