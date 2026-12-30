@@ -4,7 +4,7 @@ import { CheckCircle2, Clock, Lock, Plus, Radio, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatBytes, formatCountdown } from "@/lib/format";
 import { MAX_DOWNLOADERS, MAX_PASSWORD_ATTEMPTS } from "@/lib/share-rules";
-import { CHUNK_SIZE, bytesToBase64, connectRelay, requestTopic } from "@/lib/peer";
+import { CHUNK_SIZE, bytesToBase64, createPeerConnection, RTC_CHUNK_SIZE, sendChannel, waitChannelOpen, connectRelay, requestTopic } from "@/lib/peer";
 import { CopyButton } from "./CopyButton";
 import { ProgressBar } from "./ProgressBar";
 import { iconFor, totalSize, type PickedFile } from "./files";
@@ -54,12 +54,15 @@ export function ShareView({ share, files, onReset }: Props) {
         client.subscribe(requestTopic(share.id), { qos: 1 }, () => {
           setStatus("Live — waiting for a downloader. Keep this tab open.");
         });
-        client.on("message", async (_topic: string, raw: any) => {
+        const rtcPeers = new Map<string, RTCPeerConnection>();
+      client.on("message", async (_topic: string, raw: any) => {
           let data: any;
           try { data = JSON.parse(raw.toString()); } catch { return; }
           if (!data || !data.replyTopic) return;
           const reply = data.replyTopic as string;
-          if (data.type === "hello") {
+          if (data.type === "rtc-answer" && data.replyTopic) { const pc = rtcPeers.get(data.replyTopic); if (pc && data.sdp) { try { await pc.setRemoteDescription(data.sdp); } catch {} } return; }
+        if (data.type === "rtc-ice" && data.replyTopic) { const pc = rtcPeers.get(data.replyTopic); if (pc && data.candidate) { try { await pc.addIceCandidate(data.candidate); } catch {} } return; }
+        if (data.type === "hello") {
             setStatus("A downloader connected.");
             publish(reply, {
               type: "meta",
@@ -95,21 +98,36 @@ export function ShareView({ share, files, onReset }: Props) {
           try {
             setStatus("Sending files…");
             setSentBytes(0);
+        let channel: RTCDataChannel | null = null;
+        if (data.rtc && typeof RTCPeerConnection !== "undefined") {
+          try {
+            const pc = createPeerConnection((candidate) => publish(reply, { type: "rtc-ice", candidate }));
+            rtcPeers.set(reply, pc);
+            channel = pc.createDataChannel("files", { ordered: true });
+            channel.binaryType = "arraybuffer";
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            publish(reply, { type: "rtc-offer", sdp: pc.localDescription });
+            await waitChannelOpen(channel, 10000);
+            setStatus("Direct connection - streaming peer-to-peer.");
+          } catch { channel = null; setStatus("Direct connection unavailable - using relay."); }
+        }
+        const sendMsg = async (m: Record<string, unknown>) => { if (channel) channel.send(JSON.stringify(m)); else await publish(reply, m); };
             let sent = 0;
             for (let i = 0; i < files.length; i++) {
               const file = files[i].file;
-              await publish(reply, { ...meta[i], mime: meta[i].type, type: "file-start", index: i });
+              await sendMsg({ ...meta[i], mime: meta[i].type, type: "file-start", index: i });
               let offset = 0;
               while (offset < file.size) {
                 const buf = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
-                await publish(reply, { type: "chunk", index: i, data: bytesToBase64(new Uint8Array(buf)) });
+                if (channel) await sendChannel(channel, buf); else await publish(reply, { type: "chunk", index: i, data: bytesToBase64(new Uint8Array(buf)) });
                 offset += buf.byteLength;
                 sent += buf.byteLength;
                 setSentBytes(sent);
               }
-              await publish(reply, { type: "file-end", index: i });
+              await sendMsg({ type: "file-end", index: i });
             }
-            await publish(reply, { type: "done" });
+            await sendMsg({ type: "done" });
             downloadsRef.current += 1;
             setDownloaders(downloadsRef.current);
             setStatus("Download complete. Still sharing — keep this tab open.");

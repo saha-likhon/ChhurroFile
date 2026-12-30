@@ -7,7 +7,7 @@ import { SiteNav } from "@/components/landing/SiteNav";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/transfer/ProgressBar";
 import { formatBytes } from "@/lib/format";
-import { base64ToBytes, connectRelay, randomId, requestTopic, type ShareFileMeta } from "@/lib/peer";
+import { base64ToBytes, createPeerConnection, StreamSink, connectRelay, randomId, requestTopic, type ShareFileMeta } from "@/lib/peer";
 
 export const Route = createFileRoute("/d/$id")({
   head: () => ({
@@ -66,6 +66,8 @@ function DownloadPage() {
   const [saveStarted, setSaveStarted] = useState<Record<string, boolean>>({});
   const clientRef = useRef<any>(null);
   const replyTopicRef = useRef("");
+  const pcRef = useRef<any>(null);
+  const handleMsgRef = useRef<any>(null);
   const startedAtRef = useRef(0);
   const lastActivityRef = useRef(0);
   const resetSignalRef = useRef(0);
@@ -91,7 +93,7 @@ function DownloadPage() {
     let client: any = null;
     let cancelled = false;
     let gotMeta = false;
-    let current: { meta: ShareFileMeta; parts: BlobPart[] } | null = null;
+    let current: { meta: any; sink: StreamSink } | null = null;
     let receivedBytes = 0;
     let seenResetSignal = resetSignalRef.current;
     const startedPaths = new Set<string>();
@@ -116,15 +118,11 @@ function DownloadPage() {
         return;
       }
       clientRef.current = client;
-      client.on("message", (_topic: string, payload: Buffer) => {
+      const handleMsg = async (msg: any, binary?: Uint8Array) => {
         if (cancelled) return;
-        let msg: any;
-        try {
-          msg = JSON.parse(payload.toString());
-        } catch {
-          return;
-        }
         lastActivityRef.current = Date.now();
+        if (msg.type === "rtc-offer") { const pc = pcRef.current; if (pc && msg.sdp) { try { await pc.setRemoteDescription(msg.sdp); const answer = await pc.createAnswer(); await pc.setLocalDescription(answer); client.publish(requestTopic, JSON.stringify({ type: "rtc-answer", replyTopic: replyTopicRef.current, sdp: pc.localDescription }), { qos: 1 }); } catch {} } return; }
+        if (msg.type === "rtc-ice") { const pc = pcRef.current; if (pc && msg.candidate) { try { await pc.addIceCandidate(msg.candidate); } catch {} } return; }
         if (msg.type === "meta") {
           gotMeta = true;
           metaFiles = msg.files || [];
@@ -144,18 +142,18 @@ function DownloadPage() {
           if (!startedPaths.has(msg.path)) {
             startedPaths.add(msg.path);
           }
-          current = { meta: msg, parts: [] };
+          current = { meta: msg, sink: new StreamSink(msg.name || "download") };
         } else if (msg.type === "chunk") {
           if (!current) return;
-          const bytes = base64ToBytes(msg.data);
-          current.parts.push(bytes as BlobPart);
+          const bytes = binary ?? base64ToBytes(msg.data);
+          current.sink.write(bytes);
           receivedBytes += bytes.byteLength;
           setReceived(receivedBytes);
           const elapsed = (Date.now() - startedAtRef.current) / 1000;
           if (elapsed > 0.5) setSpeed(receivedBytes / elapsed);
         } else if (msg.type === "file-end") {
           if (!current) return;
-          const blob = new Blob(current.parts, { type: current.meta.mime || metaFiles[msg.index]?.type || "application/octet-stream" });
+          const blob = await current.sink.finish(current.meta.mime || metaFiles[msg.index]?.type || "application/octet-stream");
           const url = URL.createObjectURL(blob);
           const name = current.meta.name || current.meta.path?.split("/").pop() || "download";
           // Verify we really hold the whole file before offering to save it.
@@ -184,7 +182,9 @@ function DownloadPage() {
           setMessage("This link has expired. Ask the sender for a new one.");
           setPhase("ready");
         }
-      });
+      };
+      handleMsgRef.current = handleMsg;
+      client.on("message", (_topic: string, payload: Buffer) => { try { void handleMsg(JSON.parse(payload.toString())); } catch {} });
       client.subscribe(replyTopic, { qos: 1 }, (err: any) => {
         if (err || cancelled) return;
         client.publish(requestTopic(id), JSON.stringify({ type: "hello", replyTopic }), { qos: 1 });
@@ -216,9 +216,18 @@ function DownloadPage() {
     lastActivityRef.current = Date.now();
     resetSignalRef.current += 1;
     setPhase("downloading");
+    let rtc = false;
+    if (typeof RTCPeerConnection !== "undefined") {
+      try {
+        const pc = createPeerConnection((candidate) => client.publish(requestTopic(id), JSON.stringify({ type: "rtc-ice", replyTopic: replyTopicRef.current, candidate }), { qos: 1 }));
+        pcRef.current = pc;
+        pc.ondatachannel = (e) => { const ch = e.channel; ch.binaryType = "arraybuffer"; ch.onmessage = (ev) => { if (typeof ev.data === "string") { try { void handleMsgRef.current?.(JSON.parse(ev.data)); } catch {} } else void handleMsgRef.current?.({ type: "chunk" }, new Uint8Array(ev.data as ArrayBuffer)); }; };
+        rtc = true;
+      } catch { rtc = false; }
+    }
     client.publish(
       requestTopic(id),
-      JSON.stringify({ type: "download", replyTopic: replyTopicRef.current, password: passwordOverride ?? password }),
+      JSON.stringify({ type: "download", replyTopic: replyTopicRef.current, password: passwordOverride ?? password, rtc }),
       { qos: 1 },
     );
   };

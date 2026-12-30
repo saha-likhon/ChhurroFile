@@ -103,3 +103,66 @@ export async function connectRelay(): Promise<any> {
 }
 export function bytesToBase64(bytes: Uint8Array): string { let binary = ""; const step = 8192; for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step)); return btoa(binary); }
 export function base64ToBytes(base64: string): Uint8Array { const binary = atob(base64); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i); return bytes; }
+
+// --- Direct WebRTC transport (relay is only signalling + fallback) ---
+// The Redis relay tops out around 0.5-1.1 MB/s measured, so large files
+// must travel peer-to-peer as binary data-channel messages: no base64,
+// no Redis storage, speed limited by the two connections instead.
+export const RTC_CHUNK_SIZE = 128 * 1024;
+export function createPeerConnection(onIce: (candidate: RTCIceCandidateInit) => void): RTCPeerConnection {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] });
+  pc.onicecandidate = (e) => { if (e.candidate) onIce(e.candidate.toJSON()); };
+  return pc;
+}
+export function waitChannelOpen(channel: RTCDataChannel, timeoutMs = 10000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (channel.readyState === "open") return resolve();
+    const timer = setTimeout(() => reject(new Error("rtc timeout")), timeoutMs);
+    channel.onopen = () => { clearTimeout(timer); resolve(); };
+    channel.onerror = () => { clearTimeout(timer); reject(new Error("rtc error")); };
+  });
+}
+export async function sendChannel(channel: RTCDataChannel, data: ArrayBuffer): Promise<void> {
+  if (channel.readyState !== "open") throw new Error("rtc closed");
+  channel.bufferedAmountLowThreshold = 4 * 1024 * 1024;
+  while (channel.bufferedAmount > 16 * 1024 * 1024) {
+    await new Promise<void>((resolve) => { channel.onbufferedamountlow = () => resolve(); setTimeout(resolve, 250); });
+    if (channel.readyState !== "open") throw new Error("rtc closed");
+  }
+  channel.send(data);
+}
+
+// Streaming receiver sink: writes chunks to OPFS (disk) as they arrive so
+// a multi-GB file never sits in RAM; falls back to in-memory parts where
+// OPFS is unavailable.
+export class StreamSink {
+  private parts: BlobPart[] = [];
+  private writer: any = null;
+  private handle: any = null;
+  private chain: Promise<void> = Promise.resolve();
+  bytes = 0;
+  private ready: Promise<void>;
+  constructor(private name: string) { this.ready = this.init(); }
+  async init(): Promise<void> {
+    try {
+      const root: any = await (navigator as any).storage.getDirectory();
+      const safe = 'chhurro-' + Date.now() + '-' + this.name.replace(/[^A-Za-z0-9._-]/g, '_').slice(-80);
+      this.handle = await root.getFileHandle(safe, { create: true });
+      this.writer = await this.handle.createWritable();
+    } catch { this.writer = null; this.handle = null; }
+  }
+  write(data: Uint8Array): void {
+    this.bytes += data.byteLength;
+    const copy = data.slice();
+    this.chain = this.chain.then(async () => { await this.ready; if (this.writer) await this.writer.write(copy); else this.parts.push(copy); });
+  }
+  async finish(mime: string): Promise<Blob> {
+    await this.ready; await this.chain;
+    if (this.writer && this.handle) {
+      await this.writer.close();
+      const file: File = await this.handle.getFile();
+      return file.type === mime ? file : new Blob([file], { type: mime });
+    }
+    return new Blob(this.parts, { type: mime });
+  }
+}
