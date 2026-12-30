@@ -37,9 +37,13 @@ function DownloadPage() {
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [received, setReceived] = useState(0);
+  const [speed, setSpeed] = useState(0);
   const [saved, setSaved] = useState<Saved[]>([]);
   const clientRef = useRef<any>(null);
   const replyTopicRef = useRef("");
+  const startedAtRef = useRef(0);
+  const lastActivityRef = useRef(0);
+  const resetSignalRef = useRef(0);
 
   useEffect(() => {
     let client: any = null;
@@ -47,75 +51,129 @@ function DownloadPage() {
     let gotMeta = false;
     let current: { meta: ShareFileMeta; parts: BlobPart[] } | null = null;
     let receivedBytes = 0;
+    let seenResetSignal = resetSignalRef.current;
+    const startedPaths = new Set<string>();
+    let metaFiles: ShareFileMeta[] = [];
     const replyTopic = "chhurrofile/" + id + "/res/" + randomId();
     replyTopicRef.current = replyTopic;
     setPhase("connecting");
     setMessage("");
     setSaved([]);
     setReceived(0);
+    setSpeed(0);
     const timeout = setTimeout(() => { if (!gotMeta && !cancelled) setPhase("offline"); }, 20000);
     const helloTimer = setInterval(() => {
       if (!gotMeta && client) client.publish(requestTopic(id), JSON.stringify({ type: "hello", replyTopic }), { qos: 1 });
     }, 3000);
-
     connectRelay()
       .then((c) => {
-        if (cancelled) { c.end(true); return; }
+        if (cancelled) { c.end(); return; }
         client = c;
         clientRef.current = c;
-        client.subscribe(replyTopic, { qos: 1 }, () => {
-          client.publish(requestTopic(id), JSON.stringify({ type: "hello", replyTopic }), { qos: 1 });
-        });
-        client.on("message", (_topic: string, raw: any) => {
+        c.on("message", (topic: string, payload: string) => {
+          if (topic !== replyTopic) return;
           let data: any;
-          try { data = JSON.parse(raw.toString()); } catch { return; }
-          if (!data || typeof data !== "object") return;
+          try { data = JSON.parse(payload); } catch { return; }
+          lastActivityRef.current = Date.now();
           if (data.type === "meta") {
             gotMeta = true;
-            clearTimeout(timeout);
-            setFiles(data.files || []);
+            metaFiles = data.files || [];
+            setFiles(metaFiles);
             setTotalSize(data.totalSize || 0);
-            setPasswordRequired(Boolean(data.passwordRequired));
+            setPasswordRequired(!!data.passwordRequired);
             setPhase((p) => (p === "downloading" || p === "done" ? p : "ready"));
-          } else if (data.type === "auth-failed" || data.type === "error") {
-            setMessage(data.message || "Something went wrong.");
+            return;
+          }
+          if (data.type === "auth-failed") {
+            setMessage("Wrong password. Check it and try again.");
             setPhase("ready");
-          } else if (data.type === "file-start") {
-            current = { meta: { name: data.name, path: data.path, size: data.size, type: data.type }, parts: [] };
-          } else if (data.type === "chunk") {
-            const bytes = base64ToBytes(data.data);
-            if (current) current.parts.push(bytes as BlobPart);
-            receivedBytes += bytes.byteLength;
-            setReceived(receivedBytes);
-          } else if (data.type === "file-end") {
-            if (current) {
-              const blob = new Blob(current.parts, { type: current.meta.type });
-              const url = URL.createObjectURL(blob);
-              const name = current.meta.name;
-              setSaved((prev) => [...prev, { name, url, size: blob.size }]);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = name;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              current = null;
+            setSpeed(0);
+            return;
+          }
+          if (data.type === "error") {
+            setMessage(data.message || "This share is no longer available.");
+            setPhase((p) => (p === "downloading" ? "ready" : p));
+            setSpeed(0);
+            return;
+          }
+          if (resetSignalRef.current !== seenResetSignal) {
+            // A fresh Download click (or a re-stream after a dropped
+            // connection) restarts counting from zero.
+            seenResetSignal = resetSignalRef.current;
+            receivedBytes = 0;
+            startedPaths.clear();
+            current = null;
+            setSaved([]);
+          }
+          if (data.type === "file-start") {
+            if (startedPaths.has(data.path) && receivedBytes > 0) {
+              // Sender is re-streaming from the start after a drop.
+              receivedBytes = 0;
+              startedPaths.clear();
+              setSaved([]);
+              startedAtRef.current = Date.now();
             }
-          } else if (data.type === "done") {
+            startedPaths.add(data.path);
+            const known = metaFiles.find((f) => f.path === data.path);
+            current = { meta: { name: data.name, path: data.path, size: data.size, type: known?.type || "application/octet-stream" }, parts: [] };
+            return;
+          }
+          if (data.type === "chunk" && current) {
+            const bytes = base64ToBytes(data.data);
+            current.parts.push(bytes as BlobPart);
+            receivedBytes += bytes.length;
+            setReceived(receivedBytes);
+            const elapsed = (Date.now() - startedAtRef.current) / 1000;
+            if (elapsed > 0.2) setSpeed(receivedBytes / elapsed);
+            return;
+          }
+          if (data.type === "file-end" && current) {
+            const blob = new Blob(current.parts, { type: current.meta.type });
+            const url = URL.createObjectURL(blob);
+            const entry = { name: current.meta.name, url, size: blob.size };
+            setSaved((prev) => [...prev.filter((s) => s.name !== entry.name), entry]);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = current.meta.name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            current = null;
+            return;
+          }
+          if (data.type === "done") {
             setPhase("done");
-            setMessage("Download complete.");
+            setMessage("");
+            return;
           }
         });
+        c.subscribe(replyTopic, { qos: 1 }, () => {
+          c.publish(requestTopic(id), JSON.stringify({ type: "hello", replyTopic }), { qos: 1 });
+        });
       })
-      .catch(() => setPhase("offline"));
-
+      .catch(() => { if (!cancelled) setPhase("offline"); });
     return () => {
       cancelled = true;
       clearTimeout(timeout);
       clearInterval(helloTimer);
-      if (client) client.end(true);
+      if (client) client.end();
+      clientRef.current = null;
     };
   }, [id, attempt]);
+
+  // Never sit at "Downloading... 0%" forever: if nothing arrives for
+  // 20 seconds, surface a retry instead of an endless spinner.
+  useEffect(() => {
+    if (phase !== "downloading") return;
+    const timer = setInterval(() => {
+      if (Date.now() - lastActivityRef.current > 20000) {
+        setMessage("Download stalled — the sender may have closed their tab. Ask them to keep it open, then tap Download to retry.");
+        setSpeed(0);
+        setPhase("ready");
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [phase]);
 
   const percent = totalSize > 0 ? Math.min(100, Math.round((received / totalSize) * 100)) : 0;
 
@@ -123,7 +181,11 @@ function DownloadPage() {
     if (!clientRef.current) return;
     setMessage("");
     setReceived(0);
+    setSpeed(0);
     setSaved([]);
+    resetSignalRef.current += 1;
+    startedAtRef.current = Date.now();
+    lastActivityRef.current = Date.now();
     setPhase("downloading");
     clientRef.current.publish(requestTopic(id), JSON.stringify({ type: "download", password, replyTopic: replyTopicRef.current }), { qos: 1 });
   }
@@ -163,7 +225,14 @@ function DownloadPage() {
                 </label>
               )}
               {message && <p className="mt-3 text-sm text-destructive" data-testid="receive-message">{message}</p>}
-              {phase === "downloading" && <div className="mt-4"><ProgressBar value={percent} label={"Receiving " + percent + "%"} /></div>}
+              {phase === "downloading" && (
+                <div className="mt-4">
+                  <ProgressBar value={percent} label={"Receiving " + percent + "%"} />
+                  <p className="mt-2 text-sm text-muted-foreground" data-testid="receive-progress">
+                    Downloading… {percent}% · {formatBytes(received)} of {formatBytes(totalSize)}{speed > 0 ? " · " + formatBytes(speed) + "/s" : ""}
+                  </p>
+                </div>
+              )}
               {saved.length > 0 && (
                 <ul className="mt-4 space-y-2 text-left">
                   {saved.map((s) => (<li key={s.name}><a href={s.url} download={s.name} className="text-sm font-medium underline">Save {s.name} ({formatBytes(s.size)})</a></li>))}
@@ -171,7 +240,7 @@ function DownloadPage() {
               )}
               {phase !== "done" && (
                 <Button className="mt-6 w-full font-bold" disabled={phase === "downloading"} onClick={startDownload} data-testid="receive-download">
-                  <Download className="size-4" />{phase === "downloading" ? "Downloading…" : "Download"}
+                  <Download className="size-4" />{phase === "downloading" ? "Downloading… " + percent + "%" : "Download"}
                 </Button>
               )}
             </>
