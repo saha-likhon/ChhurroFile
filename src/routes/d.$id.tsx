@@ -283,7 +283,7 @@ function DownloadPage() {
                   <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter the password from the sender" data-testid="receive-password" className="mt-1 w-full rounded-md border bg-background px-3 py-2" />
                 </label>
               )}
-              {message && <p className="mt-3 text-sm text-destructive" data-testid="receive-message">{message}</p>}
+              {message && <p className={"mt-3 text-sm " + (phase === "done" ? "text-emerald-600" : /wrong|limit|expired|stalled|Warning/i.test(message) ? "text-destructive" : "text-muted-foreground")} data-testid="receive-message">{message}</p>}
               {phase === "downloading" && (
                 <div className="mt-4">
                   <ProgressBar value={percent} label={"Receiving " + percent + "%"} />

@@ -18,7 +18,7 @@ async function redisPipeline(commands) {
   if (!r.ok || !Array.isArray(data) || data.some((d) => d && d.error)) throw new Error("redis pipeline failed");
   return data.map((d) => d.result);
 }
-function validTopic(t) { return typeof t === "string" && t.length > 0 && t.length < 200 && /^[A-Za-z0-9_-]+$/.test(t); }
+function validTopic(t) { return typeof t === "string" && t.length > 0 && t.length < 200 && /^[A-Za-z0-9/_-]+$/.test(t); }
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (!URL_ || !TOKEN) return res.status(500).json({ error: "storage not configured" });
