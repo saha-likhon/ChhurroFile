@@ -98,7 +98,7 @@ export function ShareView({ share, files, onReset }: Props) {
             let sent = 0;
             for (let i = 0; i < files.length; i++) {
               const file = files[i].file;
-              publish(reply, { type: "file-start", index: i, ...meta[i] });
+              publish(reply, { ...meta[i], mime: meta[i].type, type: "file-start", index: i });
               let offset = 0;
               while (offset < file.size) {
                 const buf = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
