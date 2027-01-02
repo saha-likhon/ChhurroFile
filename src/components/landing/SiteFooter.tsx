@@ -41,7 +41,7 @@ export function SiteFooter() {
           </nav>
         </div>
         <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-navy-3 pt-6 text-xs text-navy-muted">
-          <p>© 2026 ChhurroFile. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} ChhurroFile. All rights reserved.</p>
           <p>No file library on our servers.</p>
         </div>
       </div>
